@@ -1,0 +1,63 @@
+; Debounces 4 consecutive GPIOs with one state machine (RP2350 only).
+; Inspired by https://github.com/GitJer/Some_RPI-Pico_stuff/tree/main/Button-debouncer
+;
+; A new pin pattern is published only after SAMPLES identical reads in a row;
+; any change along the way restarts the count. The result (raw pin levels) goes
+; into RX FIFO entry 0, which the CPU can read at any time without draining.
+;
+; X   = latest sample
+; Y   = candidate pattern
+; OSR = sample counter: shift out one bit per sample until empty
+
+.program buttons
+.pio_version 1
+.fifo txput             ; allows "mov rxfifo[0], isr"
+.in 4                   ; "mov x, pins" reads only our 4 pins
+
+.define public SAMPLES 32           ; the default OSR threshold
+.define public CYCLES_PER_SAMPLE 4  ; length of the "settle" loop
+
+    mov isr, ~null          ; report "all high" (released) until we know better
+    mov rxfifo[0], isr
+    mov y, ~null            ; matches no sample, so the pins get read at startup
+    jmp idle
+
+changed:
+    mov y, x                ; new candidate
+    mov osr, ~null          ; restart the count
+settle:
+    mov x, pins
+    jmp x!=y changed        ; still bouncing
+    out null, 1
+    jmp !osre settle
+    mov isr, y              ; stable: publish
+    mov rxfifo[0], isr
+
+.wrap_target
+public idle:
+    mov x, pins
+    jmp x!=y changed
+.wrap
+
+
+% c-sdk {
+#include "hardware/clocks.h"
+#include "hardware/gpio.h"
+
+static inline void buttons_program_init(PIO pio, uint sm, uint offset, uint pin_base, float debounce_ms) {
+    for (uint pin = pin_base; pin < pin_base + 4; pin++) {
+        gpio_init(pin);    // input
+        gpio_pull_up(pin); // buttons short to ground
+    }
+
+    pio_sm_config c = buttons_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, pin_base);
+
+    // Slow the SM so that SAMPLES samples span debounce_ms (max ~55ms at 150MHz)
+    float cycles = buttons_SAMPLES * buttons_CYCLES_PER_SAMPLE;
+    sm_config_set_clkdiv(&c, clock_get_hz(clk_sys) * (debounce_ms / 1000.0f) / cycles);
+
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

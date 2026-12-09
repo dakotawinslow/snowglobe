@@ -1,0 +1,16 @@
+CompileFlags:
+  CompilationDatabase: build
+  Add:
+    - --target=arm-none-eabi
+    - -stdlib=libstdc++
+    - -isystem/home/dakota/.pico-sdk/toolchain/15_2_Rel1/arm-none-eabi/include/c++/15.2.1
+    - -isystem/home/dakota/.pico-sdk/toolchain/15_2_Rel1/arm-none-eabi/include/c++/15.2.1/arm-none-eabi
+    - -D_GNU_SOURCE
+  Remove:
+    # GCC-only flags clang rejects
+    - -mno-unaligned-access
+    - -fno-reorder-functions
+    - -fno-tree-vectorize
+    - -specs=*
+Diagnostics:
+  Suppress: [drv_unsupported_opt_for_target]
